@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Мониторинг CPU</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            text-align: center;
+        }
+        .chart-container {
+            margin: 30px 0;
+            position: relative;
+            height: 400px;
+        }
+        .status {
+            text-align: center;
+            color: #666;
+            font-style: italic;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>📊 Мониторинг загрузки CPU</h1>
+        <p class="status">Данные обновляются автоматически. Промежутки без данных = сервис был выключен</p>
+        
+        <div class="chart-container">
+            <h2>Моментальная загрузка CPU (%)</h2>
+            <canvas id="momentaryChart"></canvas>
+        </div>
+        
+        <div class="chart-container">
+            <h2>Усредненная загрузка CPU (среднее за 1 минуту)</h2>
+            <canvas id="averageChart"></canvas>
+        </div>
+    </div>
+
+    <script>
+        let momentaryChart = null;
+        let averageChart = null;
+
+        async function loadData() {
+            try {
+                const response = await fetch('/api/cpu-data');
+                const data = await response.json();
+                updateCharts(data);
+                
+                document.querySelector('.status').textContent = 
+                    `Данные загружены: ${data.momentary.length} записей, ${data.averages.length} усредненных значений. Последнее обновление: ${new Date().toLocaleTimeString()}`;
+            } catch (error) {
+                console.error('Ошибка загрузки данных:', error);
+                document.querySelector('.status').textContent = 'Ошибка загрузки данных';
+            }
+        }
+
+        function updateCharts(data) {
+            console.log("Получены данные:", data);
+            
+            if (momentaryChart) momentaryChart.destroy();
+            if (averageChart) averageChart.destroy();
+            
+            // первый график
+            const momentaryDataWithGaps = [];
+            const momentaryLabelsWithGaps = [];
+            
+            for (let i = 0; i < data.momentary.length; i++) {
+                const current = data.momentary[i];
+                
+                momentaryLabelsWithGaps.push(new Date(current.time).toLocaleTimeString());
+                momentaryDataWithGaps.push(current.cpu);
+                
+                if (i < data.momentary.length - 1) {
+                    const currentTime = new Date(current.time).getTime();
+                    const nextTime = new Date(data.momentary[i + 1].time).getTime();
+                    const gapSeconds = (nextTime - currentTime) / 1000;
+                    
+                    if (gapSeconds > 10) {
+                        momentaryLabelsWithGaps.push('');
+                        momentaryDataWithGaps.push(NaN);
+                    }
+                }
+            }
+            
+            const momentaryCtx = document.getElementById('momentaryChart').getContext('2d');
+            momentaryChart = new Chart(momentaryCtx, {
+                type: 'line',
+                data: {
+                    labels: momentaryLabelsWithGaps,
+                    datasets: [{
+                        label: 'Моментальная загрузка CPU (%)',
+                        data: momentaryDataWithGaps,
+                        borderColor: 'rgb(75, 192, 192)',
+                        backgroundColor: 'rgba(75, 192, 192, 0.1)',
+                        tension: 0.1,
+                        fill: true,
+                        pointRadius: 2,
+                        spanGaps: false
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        x: { title: { display: true, text: 'Время' } },
+                        y: { 
+                            title: { display: true, text: 'Загрузка CPU (%)' },
+                            min: 0, max: 100
+                        }
+                    }
+                }
+            });
+
+            // второй график
+            const averageDataWithGaps = [];
+            const averageLabelsWithGaps = [];
+            
+            for (let i = 0; i < data.averages.length; i++) {
+                const current = data.averages[i];
+                
+                averageLabelsWithGaps.push(new Date(current.time).toLocaleTimeString());
+                averageDataWithGaps.push(current.cpu);
+                
+                if (i < data.averages.length - 1) {
+                    const currentTime = new Date(current.time).getTime();
+                    const nextTime = new Date(data.averages[i + 1].time).getTime();
+                    const gapMinutes = (nextTime - currentTime) / (1000 * 60);
+                    
+                    if (gapMinutes > 2) {
+                        averageLabelsWithGaps.push('');
+                        averageDataWithGaps.push(NaN);
+                    }
+                }
+            }
+            
+            const averageCtx = document.getElementById('averageChart').getContext('2d');
+            averageChart = new Chart(averageCtx, {
+                type: 'line',
+                data: {
+                    labels: averageLabelsWithGaps,
+                    datasets: [{
+                        label: 'Усредненная загрузка CPU (среднее за минуту) (%)',
+                        data: averageDataWithGaps,
+                        borderColor: 'rgb(255, 99, 132)',
+                        backgroundColor: 'rgba(255, 99, 132, 0.1)',
+                        tension: 0.1,
+                        fill: true,
+                        pointRadius: 3,
+                        spanGaps: false
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        x: { title: { display: true, text: 'Время' } },
+                        y: { 
+                            title: { display: true, text: 'Загрузка CPU (%)' },
+                            min: 0, max: 100
+                        }
+                    }
+                }
+            });
+        }
+
+        function startAutoRefresh() {
+            setInterval(loadData, 10000);
+        }
+
+        document.addEventListener('DOMContentLoaded', function() {
+            loadData();
+            startAutoRefresh();
+        });
+    </script>
+</body>
+</html>
